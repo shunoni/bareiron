@@ -87,13 +87,11 @@ void handlePacket (int client_fd, int length, int packet_id, int state) {
         }
         if (sc_loginSuccess(client_fd, uuid, name)) break;
       } else if (state == STATE_CONFIGURATION) {
-        if (cs_clientInformation(client_fd)) break;
-        if (sc_knownPacks(client_fd)) break;
-        if (sc_registries(client_fd)) break;
-
-        #ifdef SEND_BRAND
-        if (sc_sendPluginMessage(client_fd, "minecraft:brand", (uint8_t *)brand, brand_len)) break;
-        #endif
+        // Configuration is driven by the server (see Login Acknowledged),
+        // so Client Information is purely informational here. Translating
+        // proxies (ViaVersion, ViaProxy, ViaFabricPlus) may delay or never
+        // forward this packet, so nothing may depend on receiving it.
+        cs_clientInformation(client_fd);
       }
       break;
 
@@ -118,6 +116,13 @@ void handlePacket (int client_fd, int length, int packet_id, int state) {
       if (state == STATE_LOGIN) {
         printf("Client Acknowledged Login\n\n");
         setClientState(client_fd, STATE_CONFIGURATION);
+
+        // Begin configuration immediately, like the vanilla server does,
+        // instead of waiting for the client to speak first
+        #ifdef SEND_BRAND
+        if (sc_sendPluginMessage(client_fd, "minecraft:brand", (uint8_t *)brand, brand_len)) break;
+        #endif
+        if (sc_knownPacks(client_fd)) break;
       } else if (state == STATE_CONFIGURATION) {
         printf("Client Acknowledged Configuration\n\n");
 
@@ -166,6 +171,9 @@ void handlePacket (int client_fd, int length, int packet_id, int state) {
       if (state == STATE_CONFIGURATION) {
         printf("Received Client's Known Packs\n");
         printf("  Finishing configuration\n\n");
+        discard_all(client_fd, length, false);
+        // Registries go after the client's known packs, as in vanilla
+        if (sc_registries(client_fd)) break;
         sc_finishConfiguration(client_fd);
       }
       break;

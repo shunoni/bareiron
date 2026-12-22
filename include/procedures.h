@@ -9,6 +9,7 @@ extern int client_states[MAX_PLAYERS * 2];
 
 void setClientState (int client_fd, int new_state);
 int getClientState (int client_fd);
+int isPlayingClient (int client_fd);
 int getClientIndex (int client_fd);
 
 void resetPlayerData (PlayerData *player);

@@ -9,6 +9,9 @@ The goal of this project is to enable hosting Minecraft servers on very weak dev
 > [!WARNING]
 > Currently, only the vanilla client is officially supported. Issues have been reported when using Fabric or similar.
 
+> [!NOTE]
+> This fork adds support for joining through client-side protocol translators such as [ViaFabricPlus](https://github.com/ViaVersion/ViaFabricPlus) and [ViaProxy](https://github.com/ViaVersion/ViaProxy), so newer clients (tested up to 26.4.1) can play by selecting `1.21.7-1.21.8` as the target version. The server now drives the configuration phase like the vanilla server does instead of waiting for the client's Client Information packet, and play-state packets are no longer sent to clients that are still in configuration.
+
 ## Quick start
 For PC x86_64 platforms, grab the [latest build binary](https://github.com/p2r3/bareiron/releases/download/latest/bareiron.exe) and run it. The file is a [Cosmopolitan polyglot](https://github.com/jart/cosmopolitan), which means it'll run on Windows, Linux, and possibly Mac, despite the file extension. Note that the server's default settings cannot be reconfigured without compiling from source.
 

@@ -42,6 +42,13 @@ int getClientState (int client_fd) {
   return STATE_NONE;
 }
 
+// Whether the client may be sent play-state packets
+// Clients in configuration (e.g. still joining) must not receive them
+int isPlayingClient (int client_fd) {
+  if (client_fd == -1) return false;
+  return getClientState(client_fd) == STATE_PLAY;
+}
+
 int getClientIndex (int client_fd) {
   for (int i = 0; i < MAX_PLAYERS * 2; i += 2) {
     if (client_states[i] != client_fd) continue;
@@ -183,6 +190,7 @@ void handlePlayerJoin (PlayerData* player) {
 
   // Inform other clients (and the joining client) of the player's name and entity
   for (int i = 0; i < MAX_PLAYERS; i ++) {
+    if (!isPlayingClient(player_data[i].client_fd)) continue;
     sc_systemChat(player_data[i].client_fd, (char *)recv_buffer, 16 + player_name_len);
     sc_playerInfoUpdateAddPlayer(player_data[i].client_fd, *player);
     if (player_data[i].client_fd != player->client_fd) {
@@ -1407,7 +1415,7 @@ void spawnMob (uint8_t type, short x, uint8_t y, short z, uint8_t health) {
 
     // Broadcast entity creation to all players
     for (int j = 0; j < MAX_PLAYERS; j ++) {
-      if (player_data[j].client_fd == -1) continue;
+      if (!isPlayingClient(player_data[j].client_fd)) continue;
       sc_spawnEntity(
         player_data[j].client_fd,
         -2 - i, // Use negative IDs to avoid conflicts with player IDs
@@ -1605,7 +1613,7 @@ void hurtEntity (int entity_id, int attacker_id, uint8_t damage_type, uint8_t da
   // Broadcast damage event to all players
   for (int i = 0; i < MAX_PLAYERS; i ++) {
     int client_fd = player_data[i].client_fd;
-    if (client_fd == -1) continue;
+    if (!isPlayingClient(client_fd)) continue;
     sc_damageEvent(client_fd, entity_id, damage_type);
     // Below this, handle death events
     if (!entity_died) continue;
@@ -1632,6 +1640,9 @@ void handleServerTick (int64_t time_since_last_tick) {
     PlayerData *player = &player_data[i];
     if (player->client_fd == -1) continue; // Skip offline players
     if (player->flags & 0x20) { // Check "client loading" flag
+      // Clients still in configuration can't receive play packets,
+      // and the loading fallback timer only starts once they're in play
+      if (!isPlayingClient(player->client_fd)) continue;
       // If 3 seconds (60 vanilla ticks) have passed, assume player has loaded
       player->flagval_16 ++;
       if (player->flagval_16 > (uint16_t)(3 * TICKS_PER_SECOND)) {
@@ -1715,7 +1726,7 @@ void handleServerTick (int64_t time_since_last_tick) {
       }
       mob_data[i].type = 0;
       for (int j = 0; j < MAX_PLAYERS; j ++) {
-        if (player_data[j].client_fd == -1) continue;
+        if (!isPlayingClient(player_data[j].client_fd)) continue;
         // Spawn death smoke particles
         sc_entityEvent(player_data[j].client_fd, entity_id, 60);
         // Remove the entity from the client
@@ -1912,7 +1923,7 @@ void handleServerTick (int64_t time_since_last_tick) {
 
     // Broadcast relevant entity movement packets
     for (int j = 0; j < MAX_PLAYERS; j ++) {
-      if (player_data[j].client_fd == -1) continue;
+      if (!isPlayingClient(player_data[j].client_fd)) continue;
       sc_teleportEntity (
         player_data[j].client_fd, entity_id,
         (double)new_x + 0.5, new_y, (double)new_z + 0.5,
