@@ -173,9 +173,9 @@ void handlePacket (int client_fd, int length, int packet_id, int state) {
       if (state == STATE_CONFIGURATION) {
         printf("Received Client's Known Packs\n");
         printf("  Finishing configuration\n\n");
-        discard_all(client_fd, length, false);
+        uint8_t has_core_pack = cs_knownPacks(client_fd);
         // Registries go after the client's known packs, as in vanilla
-        if (sc_registries(client_fd)) break;
+        if (sc_registries(client_fd, has_core_pack)) break;
         sc_finishConfiguration(client_fd);
       }
       break;

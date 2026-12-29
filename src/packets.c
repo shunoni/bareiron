@@ -147,6 +147,28 @@ int sc_knownPacks (int client_fd) {
   return 0;
 }
 
+// C->S Serverbound Known Packs
+// Returns whether the client has the data pack that our registries refer to.
+// Clients of other versions don't, in which case ViaVersion reports no packs.
+int cs_knownPacks (int client_fd) {
+  uint8_t has_core_pack = false;
+  int count = readVarInt(client_fd);
+  for (int i = 0; i < count; i ++) {
+    uint8_t matching = 0;
+    readString(client_fd);
+    if (recv_count == -1) return false;
+    matching += strcmp((char *)recv_buffer, "minecraft") == 0;
+    readString(client_fd);
+    if (recv_count == -1) return false;
+    matching += strcmp((char *)recv_buffer, "core") == 0;
+    readString(client_fd);
+    if (recv_count == -1) return false;
+    matching += strcmp((char *)recv_buffer, "1.21.8") == 0;
+    if (matching == 3) has_core_pack = true;
+  }
+  return has_core_pack;
+}
+
 // C->S Serverbound Plugin Message
 int cs_pluginMessage (int client_fd) {
   printf("Received Plugin Message:\n");
@@ -1339,13 +1361,15 @@ int cs_playerLoaded (int client_fd) {
 }
 
 // S->C Registry Data (multiple packets) and Update Tags (configuration, multiple packets)
-int sc_registries (int client_fd) {
+int sc_registries (int client_fd, uint8_t has_core_pack) {
 
   printf("Sending Registries\n\n");
-  send_all(client_fd, registries_bin, sizeof(registries_bin));
+  if (has_core_pack) send_all(client_fd, registries_bin, sizeof(registries_bin));
+  else send_all(client_fd, registries_full_bin, sizeof(registries_full_bin));
 
   printf("Sending Tags\n\n");
-  send_all(client_fd, tags_bin, sizeof(tags_bin));
+  if (has_core_pack) send_all(client_fd, tags_bin, sizeof(tags_bin));
+  else send_all(client_fd, tags_full_bin, sizeof(tags_full_bin));
 
   return 0;
 

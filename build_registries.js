@@ -208,8 +208,84 @@ async function scanDirectory (basePath, currentPath = "") {
   return entries;
 }
 
+// Parts of registry entries that only matter to the server
+const serverOnlyKeys = {
+  "worldgen/biome": ["carvers", "features", "spawners", "spawn_costs", "creature_spawn_probability"],
+  "variant": ["spawn_conditions"]
+};
+
+// Numbers with decimals are floats, except for these
+const doubleKeys = ["coordinate_scale", "offset"];
+
+// Load a registry entry's definition, in the form that's sent to clients
+async function loadEntry (basePath, registry, entry) {
+  const source = await fs.readFile(path.join(basePath, registry, entry + ".json"), "utf8");
+  // JSON.parse doesn't tell "1.0" from "1", so mark numbers with decimals
+  const data = JSON.parse(source.replace(/([:\[,]\s*)(-?\d+\.\d+(?:[eE][-+]?\d+)?)(?=\s*[,}\]])/g, '$1{"__float":"$2"}'));
+  const excluded = serverOnlyKeys[registry.endsWith("_variant") ? "variant" : registry] || [];
+  for (const key of excluded) delete data[key];
+  return data;
+}
+
+// Get the NBT tag type that represents a value from a JSON file
+function getTagType (value, key) {
+  if (typeof value === "boolean") return 1; // Byte
+  if (typeof value === "number") return 3; // Int
+  if (typeof value === "string") return 8; // String
+  if (Array.isArray(value)) return 9; // List
+  if ("__float" in value) return doubleKeys.includes(key) ? 6 : 5; // Double or Float
+  return 10; // Compound
+}
+
+// Serialize the contents of an NBT tag, without its type and name
+function serializeTag (value, type) {
+  switch (type) {
+    case 1: return Buffer.from([value ? 1 : 0]);
+    case 3: {
+      const buf = Buffer.alloc(4);
+      buf.writeInt32BE(value);
+      return buf;
+    }
+    case 5: {
+      const buf = Buffer.alloc(4);
+      buf.writeFloatBE(Number(value.__float));
+      return buf;
+    }
+    case 6: {
+      const buf = Buffer.alloc(8);
+      buf.writeDoubleBE(Number(value.__float));
+      return buf;
+    }
+    case 8: {
+      const str = Buffer.from(value, "utf8");
+      const length = Buffer.alloc(2);
+      length.writeUInt16BE(str.length);
+      return Buffer.concat([length, str]);
+    }
+    case 9: {
+      const types = value.map(c => getTagType(c));
+      if (types.some(c => c !== types[0])) throw new Error("NBT lists can't have mixed types");
+      const header = Buffer.alloc(5);
+      header.writeUInt8(types[0] || 0);
+      header.writeInt32BE(value.length, 1);
+      return Buffer.concat([header, ...value.map(c => serializeTag(c, types[0]))]);
+    }
+    case 10: {
+      const parts = [];
+      for (const key in value) {
+        const childType = getTagType(value[key], key);
+        parts.push(Buffer.from([childType]), serializeTag(key, 8), serializeTag(value[key], childType));
+      }
+      parts.push(Buffer.from([0x00]));
+      return Buffer.concat(parts);
+    }
+  }
+}
+
 // Serialize a single registry
-function serializeRegistry (name, entries) {
+// If given, "data" holds the definition of each entry. Otherwise, clients
+// are expected to have these already, in the data pack of the same version.
+function serializeRegistry (name, entries, data) {
   const parts = [];
 
   // Packet ID for Registry Data
@@ -228,7 +304,12 @@ function serializeRegistry (name, entries) {
     const entryBuf = Buffer.from(entryName, "utf8");
     parts.push(writeVarInt(entryBuf.length));
     parts.push(entryBuf);
-    parts.push(Buffer.from([0x00]));
+    if (data) {
+      parts.push(Buffer.from([0x01, 0x0A]));
+      parts.push(serializeTag(data[entryName], 10));
+    } else {
+      parts.push(Buffer.from([0x00]));
+    }
   }
 
   // Combine all parts
@@ -238,6 +319,33 @@ function serializeRegistry (name, entries) {
   const lengthBuf = writeVarInt(fullData.length);
 
   return Buffer.concat([lengthBuf, fullData]);
+}
+
+// Load all tags of the given registries. Each registry is an object that maps
+// the names of its entries to their network IDs.
+async function loadTags (basePath, registries) {
+  const tags = {};
+  for (const registry in registries) {
+    const tagPath = path.join(basePath, "tags", registry);
+    const files = await scanDirectory(tagPath).catch(() => ({}));
+    const sources = {};
+    for (const directory in files) {
+      for (const file of files[directory]) {
+        const name = path.posix.join(directory, file);
+        sources[name] = JSON.parse(await fs.readFile(path.join(tagPath, name + ".json"), "utf8")).values;
+      }
+    }
+    // Tags can include other tags, which have to be resolved to plain IDs
+    const resolve = (name) => sources[name].flatMap(value => {
+      const id = (value.id || value).replace("minecraft:", "");
+      if (id.startsWith("#")) return resolve(id.slice(1));
+      return id in registries[registry] ? [registries[registry][id]] : [];
+    });
+    tags[registry] = {};
+    for (const name in sources) tags[registry][name] = [...new Set(resolve(name))];
+    if (Object.keys(sources).length === 0) delete tags[registry];
+  }
+  return tags;
 }
 
 // Serialize a tag update
@@ -322,7 +430,25 @@ async function convert () {
   const headerPath = __dirname + "/include/registries.h";
 
   const registries = await scanDirectory(inputPath);
-  const registryBuffers = [];
+  const registryBuffers = [], fullDataBuffers = [];
+
+  // Network IDs of the entries of each registry that clients know about
+  const networkIDs = {};
+  const builtInRegistries = JSON.parse(await fs.readFile(`${__dirname}/notchian/generated/reports/registries.json`, "utf8"));
+  for (const registry in builtInRegistries) {
+    networkIDs[registry.replace("minecraft:", "")] = Object.fromEntries(
+      Object.entries(builtInRegistries[registry].entries).map(c => [c[0].replace("minecraft:", ""), c[1].protocol_id])
+    );
+  }
+
+  // Serialize a registry both without and with the definitions of its entries
+  async function addRegistry (name, entries) {
+    networkIDs[name] = Object.fromEntries(entries.map((c, i) => [c, i]));
+    const data = {};
+    for (const entry of entries) data[entry] = await loadEntry(inputPath, name, entry);
+    registryBuffers.push(serializeRegistry(name, entries));
+    fullDataBuffers.push(serializeRegistry(name, entries, data));
+  }
 
   for (const registry of requiredRegistries) {
     if (!(registry in registries)) {
@@ -333,20 +459,21 @@ async function convert () {
       // The mob "variants" only require one valid variant to be accepted
       // Send "temperate" if available, otherwise shortest string to save memory
       if (registries[registry].includes("temperate")) {
-        registryBuffers.push(serializeRegistry(registry, ["temperate"]));
+        await addRegistry(registry, ["temperate"]);
       } else {
         const shortest = registries[registry].sort((a, b) => a.length - b.length)[0];
-        registryBuffers.push(serializeRegistry(registry, [shortest]));
+        await addRegistry(registry, [shortest]);
       }
     } else {
-      registryBuffers.push(serializeRegistry(registry, registries[registry]));
+      await addRegistry(registry, registries[registry]);
     }
   }
   // Send biomes separately - only "plains" is actually required
-  registryBuffers.push(serializeRegistry("worldgen/biome", biomes));
+  await addRegistry("worldgen/biome", biomes);
   // Send dimensions separately - we only use "overworld"
-  registryBuffers.push(serializeRegistry("dimension_type", ["overworld"]));
+  await addRegistry("dimension_type", ["overworld"]);
   const fullRegistryBuffer = Buffer.concat(registryBuffers);
+  const fullDataBuffer = Buffer.concat(fullDataBuffers);
 
   const itemsAndBlocks = await extractItemsAndBlocks();
 
@@ -406,6 +533,8 @@ async function convert () {
     }
   });
 
+  const fullTagBuffer = serializeTags(await loadTags(inputPath, networkIDs));
+
   const networkBlockPalette = toVarIntBuffer(Object.values(itemsAndBlocks.palette));
 
   const sourceCode = `\
@@ -416,9 +545,17 @@ async function convert () {
 uint8_t registries_bin[] = {
 ${toCArray(fullRegistryBuffer)}
 };
+// The same, but with full definitions for clients of other versions
+const uint8_t registries_full_bin[] = {
+${toCArray(fullDataBuffer)}
+};
 // Binary contents of "Update Tags" packets
 uint8_t tags_bin[] = {
 ${toCArray(tagBuffer)}
+};
+// The same, but with all vanilla tags for clients of other versions
+const uint8_t tags_full_bin[] = {
+${toCArray(fullTagBuffer)}
 };
 
 // Block palette
@@ -448,7 +585,9 @@ uint8_t I_to_B (uint16_t item) {
 
 // Binary packet data (${fullRegistryBuffer.length + tagBuffer.length} bytes total)
 extern uint8_t registries_bin[${fullRegistryBuffer.length}];
+extern const uint8_t registries_full_bin[${fullDataBuffer.length}];
 extern uint8_t tags_bin[${tagBuffer.length}];
+extern const uint8_t tags_full_bin[${fullTagBuffer.length}];
 
 extern uint16_t block_palette[256]; // Block palette
 extern uint8_t network_block_palette[${networkBlockPalette.length}]; // Block palette as VarInt buffer
