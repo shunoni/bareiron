@@ -207,8 +207,11 @@ void handlePlayerJoin (PlayerData* player) {
 void disconnectClient (int *client_fd, int cause) {
   if (*client_fd == -1) return;
   client_count --;
+  uint8_t was_playing = getClientState(*client_fd) == STATE_PLAY;
   setClientState(*client_fd, STATE_NONE);
   handlePlayerDisconnect(*client_fd);
+  // Interval writes stop when nobody is connected, so save progress now
+  if (was_playing) writePlayerDataToDisk();
   #ifdef _WIN32
   closesocket(*client_fd);
   printf("Disconnected client %d, cause: %d, errno: %d\n", *client_fd, cause, WSAGetLastError());

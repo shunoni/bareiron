@@ -750,8 +750,14 @@ static void wifi_event_handler (void *arg, esp_event_base_t event_base, int32_t 
   } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
     esp_wifi_connect();
   } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-    printf("Got IP, starting server...\n\n");
-    xTaskCreate(bareiron_main, "bareiron", 4096, NULL, 5, NULL);
+    ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+    printf("Got IP: " IPSTR "\n", IP2STR(&event->ip_info.ip));
+    // This also happens on reconnecting, when the server is already running
+    static uint8_t started = false;
+    if (started) return;
+    started = true;
+    printf("Starting server...\n\n");
+    xTaskCreate(bareiron_main, "bareiron", 8192, NULL, 5, NULL);
   }
 }
 

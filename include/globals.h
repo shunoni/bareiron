@@ -5,8 +5,15 @@
 #include <unistd.h>
 
 #ifdef ESP_PLATFORM
-  #define WIFI_SSID "your-ssid"
-  #define WIFI_PASS "your-password"
+  // WiFi credentials can also be put in "include/wifi_credentials.h", which
+  // is ignored by git, so that they don't get published by accident.
+  #if __has_include("wifi_credentials.h")
+    #include "wifi_credentials.h"
+  #else
+    #define WIFI_SSID "your-ssid"
+    #define WIFI_PASS "your-password"
+  #endif
+  #include "sdkconfig.h"
   void task_yield ();
 #else
   #define task_yield();
@@ -72,7 +79,13 @@
 
 // How many player-made block changes to allow
 // Determines the fixed amount of memory allocated to blocks
-#define MAX_BLOCK_CHANGES 20000
+// The original ESP32 has less memory left next to WiFi than later variants
+// Note that changing this makes existing "world.bin" files unreadable
+#ifdef CONFIG_IDF_TARGET_ESP32
+  #define MAX_BLOCK_CHANGES 8000
+#else
+  #define MAX_BLOCK_CHANGES 20000
+#endif
 
 // If defined, writes and reads world data to/from disk (or flash).
 // This is a synchronous operation, and can cause performance issues if
@@ -83,6 +96,20 @@
 // this option is disabled by default when targeting ESP-IDF.
 #ifndef ESP_PLATFORM
   #define SYNC_WORLD_TO_DISK
+#endif
+
+// If defined, ESP variants keep "world.bin" on a FAT32 formatted SD card
+// connected over SPI, instead of on internal flash. If there is no card on
+// startup, the server still runs, but without saving anything.
+#ifdef ESP_PLATFORM
+  #define SYNC_WORLD_TO_SD_CARD
+#endif
+#ifdef SYNC_WORLD_TO_SD_CARD
+  #define SYNC_WORLD_TO_DISK
+  #define SD_PIN_CS 17
+  #define SD_PIN_MOSI 16
+  #define SD_PIN_SCK 21
+  #define SD_PIN_MISO 22
 #endif
 
 // The minimum interval (in microseconds) at which certain data is written

@@ -2,11 +2,19 @@
 
 #ifdef SYNC_WORLD_TO_DISK
 
-#ifdef ESP_PLATFORM
+#include <stdio.h>
+
+#ifdef SYNC_WORLD_TO_SD_CARD
+  #include "driver/gpio.h"
+  #include "driver/sdspi_host.h"
+  #include "driver/spi_common.h"
+  #include "esp_vfs_fat.h"
+  #include "sdmmc_cmd.h"
+  #define FILE_PATH "/sd/world.bin"
+#elif defined(ESP_PLATFORM)
   #include "esp_littlefs.h"
   #define FILE_PATH "/littlefs/world.bin"
 #else
-  #include <stdio.h>
   #define FILE_PATH "world.bin"
 #endif
 
@@ -15,13 +23,61 @@
 #include "serialize.h"
 
 int64_t last_disk_sync_time = 0;
+// Whether there's a world file to write to
+uint8_t disk_ready = false;
+
+#ifdef SYNC_WORLD_TO_SD_CARD
+// Mounts the SD card, returns non-zero on failure
+static int mountCard () {
+
+  spi_bus_config_t bus = {
+    .mosi_io_num = SD_PIN_MOSI,
+    .miso_io_num = SD_PIN_MISO,
+    .sclk_io_num = SD_PIN_SCK,
+    .quadwp_io_num = -1,
+    .quadhd_io_num = -1,
+    .max_transfer_sz = 4096
+  };
+  if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK) return 1;
+  gpio_set_pull_mode(SD_PIN_MISO, GPIO_PULLUP_ONLY);
+
+  sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+  host.slot = SPI2_HOST;
+  // Slower than what cards can do, for the sake of long jumper wires
+  host.max_freq_khz = 10000;
+
+  sdspi_device_config_t device = SDSPI_DEVICE_CONFIG_DEFAULT();
+  device.gpio_cs = SD_PIN_CS;
+  device.host_id = SPI2_HOST;
+
+  // Never format the card, there might be other things on it
+  esp_vfs_fat_sdmmc_mount_config_t mount = {
+    .format_if_mount_failed = false,
+    .max_files = 1
+  };
+
+  sdmmc_card_t *card;
+  esp_err_t ret = esp_vfs_fat_sdspi_mount("/sd", &host, &device, &mount, &card);
+  if (ret != ESP_OK) {
+    printf("SD card error 0x%x\n", ret);
+    spi_bus_free(SPI2_HOST);
+    return 1;
+  }
+  return 0;
+}
+#endif
 
 // Restores world data from disk, or writes world file if it doesn't exist
 int initSerializer () {
 
   last_disk_sync_time = get_program_time();
 
-  #ifdef ESP_PLATFORM
+  #ifdef SYNC_WORLD_TO_SD_CARD
+    if (mountCard()) {
+      printf("WARNING: No usable SD card, the world will NOT be saved!\n\n");
+      return 0;
+    }
+  #elif defined(ESP_PLATFORM)
     esp_vfs_littlefs_conf_t conf = {
       .base_path = "/littlefs",
       .partition_label = "littlefs",
@@ -40,6 +96,17 @@ int initSerializer () {
   // Attempt to open existing world file
   FILE *file = fopen(FILE_PATH, "rb");
   if (file) {
+
+    // A different size means different settings (or a cut off file), in which
+    // case player data would be read from the wrong place
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    rewind(file);
+    if (size != (long)(sizeof(block_changes) + sizeof(player_data))) {
+      printf("\"world.bin\" is %ld bytes long, expected %ld. Was it made with a different MAX_BLOCK_CHANGES or MAX_PLAYERS? Aborting.\n", size, (long)(sizeof(block_changes) + sizeof(player_data)));
+      fclose(file);
+      return 1;
+    }
 
     // Read block changes from the start of the file directly into memory
     size_t read = fread(block_changes, 1, sizeof(block_changes), file);
@@ -113,11 +180,16 @@ int initSerializer () {
 
   }
 
+  disk_ready = true;
   return 0;
 }
 
 // Writes a range of block change entries to disk
 void writeBlockChangesToDisk (int from, int to) {
+
+  if (!disk_ready) return;
+  if (to >= MAX_BLOCK_CHANGES) to = MAX_BLOCK_CHANGES - 1;
+  if (from > to) return;
 
   // Try to open the file in rw (without overwriting)
   FILE *file = fopen(FILE_PATH, "r+b");
@@ -126,19 +198,18 @@ void writeBlockChangesToDisk (int from, int to) {
     return;
   }
 
-  for (int i = from; i <= to; i ++) {
-    // Seek to relevant offset in file
-    if (fseek(file, i * sizeof(BlockChange), SEEK_SET) != 0) {
-      fclose(file);
-      perror("Failed to seek in \"world.bin\". Block updates have been dropped.");
-      return;
-    }
-    // Write block change entry to file
-    if (fwrite(&block_changes[i], 1, sizeof(BlockChange), file) != sizeof(BlockChange)) {
-      fclose(file);
-      perror("Failed to write to \"world.bin\". Block updates have been dropped.");
-      return;
-    }
+  // Seek to relevant offset in file
+  if (fseek(file, from * sizeof(BlockChange), SEEK_SET) != 0) {
+    fclose(file);
+    perror("Failed to seek in \"world.bin\". Block updates have been dropped.");
+    return;
+  }
+  // Write block change entries to file
+  size_t count = to - from + 1;
+  if (fwrite(&block_changes[from], sizeof(BlockChange), count, file) != count) {
+    fclose(file);
+    perror("Failed to write to \"world.bin\". Block updates have been dropped.");
+    return;
   }
 
   fclose(file);
@@ -146,6 +217,8 @@ void writeBlockChangesToDisk (int from, int to) {
 
 // Writes all player data to disk
 void writePlayerDataToDisk () {
+
+  if (!disk_ready) return;
 
   // Try to open the file in rw (without overwriting)
   FILE *file = fopen(FILE_PATH, "r+b");

@@ -27,6 +27,7 @@ Before compiling, you'll need to dump registry data from a vanilla Minecraft ser
   - To compile a MSYS2-linked binary: install [MSYS2](https://www.msys2.org/), and open the "MSYS2 MSYS" shell. From there, install `gcc` (run `pacman -Sy gcc`), navigate to this project's directory and run `./build.sh`. 
   - To compile and run a Linux binary from Windows: install WSL, and from there install `gcc` and run `./build.sh` in this project's directory.
 - To target an ESP variant, set up a PlatformIO project (select the ESP-IDF framework, **not Arduino**) and clone this repository on top of it. See **Configuration** below for further steps. For better performance, consider changing the clock speed and enabling compiler optimizations. If you don't know how to do this, there are plenty of resources online.
+- For the original ESP32 (such as the WROOM-32D), there's also a plain ESP-IDF 5.5 project in `esp32`: put your WiFi details in `include/wifi_credentials.h` (see `globals.h`), then run `idf.py -p PORT flash monitor` in that folder. The server's address is printed once it's connected. Only 2.4 GHz networks work.
 
 ## Configuration
 Configuring the server requires compiling it from its source code as described in the section above.
@@ -42,9 +43,18 @@ Here's a summary of some of the more important yet less trivial options for thos
 ## Non-volatile storage (optional)
 This section applies to those who target ESP variants and wish to persist world data after a shutdown. *This is not necessary on PC platforms*, as world and player data is written to `world.bin` by default.
 
-The simplest way to accomplish this is to set up LittleFS in PlatformIO and comment out the `#ifndef` surrounding `SYNC_WORLD_TO_DISK` in `globals.h`. Since flash writes are typically slow and blocking, you'll likely want to uncomment `DISK_SYNC_BLOCKS_ON_INTERVAL`. Depending on the flash size of your board, you may also have to decrease `MAX_BLOCK_CHANGES`, so that the world data fits in your LittleFS partition.
+By default, ESP variants keep `world.bin` on an SD card, if there is one on startup. The card has to be formatted as FAT32 (it is never formatted by the server, and other files on it are left alone) and connected over SPI. The pins can be changed in `globals.h`, by default they are:
 
-If using an SD card module or other virtual file system, you'll have to implement the filesystem setup routine on your own. The built-in serializer should still work though, as it uses POSIX filesystem calls.
+| Card module | ESP32 |
+|---|---|
+| CS | 17 |
+| MOSI | 16 |
+| SCK | 21 |
+| MISO | 22 |
+
+Without a card, the server runs as usual, but nothing is saved. Block changes are written as they are made, player data on an interval and when a player leaves. The size of `world.bin` depends on `MAX_BLOCK_CHANGES`, which is lower on the original ESP32, so a world from a PC build can't be moved there as is.
+
+To use internal flash instead, set up LittleFS, define `SYNC_WORLD_TO_DISK` and comment out `SYNC_WORLD_TO_SD_CARD` in `globals.h`. Since flash writes are typically slow and blocking, you'll likely want to uncomment `DISK_SYNC_BLOCKS_ON_INTERVAL`. Depending on the flash size of your board, you may also have to decrease `MAX_BLOCK_CHANGES`, so that the world data fits in your LittleFS partition.
 
 Alternatively, if you can't set up a file system, you can dump and upload world data over TCP. This can be enabled by uncommenting `DEV_ENABLE_BEEF_DUMPS` in `globals.h`. *Note: this system implements no security or authentication.* With this option enabled, anyone with access to the server can upload arbitrary world data.
 

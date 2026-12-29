@@ -5,3 +5,7 @@ bareiron.exe
 src/registries.c
 include/registries.h
 *.bin
+include/wifi_credentials.h
+esp32/build
+esp32/sdkconfig
+esp32/sdkconfig.old
