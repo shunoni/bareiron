@@ -52,11 +52,14 @@ By default, ESP variants keep `world.bin` on an SD card, if there is one on star
 | SCK | 21 |
 | MISO | 22 |
 
-Without a card, the server runs as usual, but nothing is saved. Block changes are written as they are made, player data on an interval and when a player leaves. The size of `world.bin` depends on `MAX_BLOCK_CHANGES`, which is lower on the original ESP32, so a world from a PC build can't be moved there as is.
+Without a card, the server runs as usual, but nothing is saved. Block changes are written as they are made, player data on an interval and when a player leaves. The size of `world.bin` depends on `MAX_BLOCK_CHANGES` and `MAX_PLAYERS`, so worlds can be moved between a PC and an ESP32 as long as those match.
 
 To use internal flash instead, set up LittleFS, define `SYNC_WORLD_TO_DISK` and comment out `SYNC_WORLD_TO_SD_CARD` in `globals.h`. Since flash writes are typically slow and blocking, you'll likely want to uncomment `DISK_SYNC_BLOCKS_ON_INTERVAL`. Depending on the flash size of your board, you may also have to decrease `MAX_BLOCK_CHANGES`, so that the world data fits in your LittleFS partition.
 
 Alternatively, if you can't set up a file system, you can dump and upload world data over TCP. This can be enabled by uncommenting `DEV_ENABLE_BEEF_DUMPS` in `globals.h`. *Note: this system implements no security or authentication.* With this option enabled, anyone with access to the server can upload arbitrary world data.
+
+## Player list on a screen (optional)
+On the original ESP32, the server's address and the names of everyone online are shown on an ILI9341 screen (320x240, SPI), if there is one. The pins and the brightness (low by default) can be changed in `globals.h`, by default they are: CS 15, DC 2, RESET 4, SDI (MOSI) 23, SCK 18, LED 32, and VCC on 3.3V. Comment out `SHOW_PLAYER_LIST` to use these pins for something else.
 
 ## Contribution
 - Create issues and discuss with the maintainer(s) before making pull requests. Even for small changes.

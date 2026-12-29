@@ -4,6 +4,8 @@
 #include "globals.h"
 
 #ifdef SYNC_WORLD_TO_DISK
+  extern uint8_t disk_ready;
+
   int initSerializer ();
   void writeBlockChangesToDisk (int from, int to);
   void writeChestChangesToDisk (uint8_t *storage_ptr, uint8_t slot);

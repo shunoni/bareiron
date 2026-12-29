@@ -79,13 +79,8 @@
 
 // How many player-made block changes to allow
 // Determines the fixed amount of memory allocated to blocks
-// The original ESP32 has less memory left next to WiFi than later variants
 // Note that changing this makes existing "world.bin" files unreadable
-#ifdef CONFIG_IDF_TARGET_ESP32
-  #define MAX_BLOCK_CHANGES 8000
-#else
-  #define MAX_BLOCK_CHANGES 20000
-#endif
+#define MAX_BLOCK_CHANGES 20000
 
 // If defined, writes and reads world data to/from disk (or flash).
 // This is a synchronous operation, and can cause performance issues if
@@ -110,6 +105,22 @@
   #define SD_PIN_MOSI 16
   #define SD_PIN_SCK 21
   #define SD_PIN_MISO 22
+#endif
+
+// If defined, shows the server's address and who's online on an ILI9341
+// screen. The default pins only make sense for the original ESP32.
+#ifdef CONFIG_IDF_TARGET_ESP32
+  #define SHOW_PLAYER_LIST
+#endif
+#ifdef SHOW_PLAYER_LIST
+  // Backlight brightness in percent
+  #define SCREEN_BRIGHTNESS 8
+  #define SCREEN_PIN_CS 15
+  #define SCREEN_PIN_DC 2
+  #define SCREEN_PIN_RESET 4
+  #define SCREEN_PIN_MOSI 23
+  #define SCREEN_PIN_SCK 18
+  #define SCREEN_PIN_LED 32
 #endif
 
 // The minimum interval (in microseconds) at which certain data is written

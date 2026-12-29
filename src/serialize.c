@@ -44,7 +44,7 @@ static int mountCard () {
   sdmmc_host_t host = SDSPI_HOST_DEFAULT();
   host.slot = SPI2_HOST;
   // Slower than what cards can do, for the sake of long jumper wires
-  host.max_freq_khz = 10000;
+  host.max_freq_khz = 4000;
 
   sdspi_device_config_t device = SDSPI_DEVICE_CONFIG_DEFAULT();
   device.gpio_cs = SD_PIN_CS;

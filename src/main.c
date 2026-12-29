@@ -38,6 +38,7 @@
 #include "worldgen.h"
 #include "registries.h"
 #include "procedures.h"
+#include "display.h"
 #include "serialize.h"
 
 /**
@@ -603,6 +604,15 @@ int main () {
     // Check if it's time to yield to the idle task
     task_yield();
 
+    #ifdef SHOW_PLAYER_LIST
+    // Check for changes to the player list every half a second
+    static int64_t last_display_time = 0;
+    if (get_program_time() - last_display_time > 500000) {
+      updateDisplay();
+      last_display_time = get_program_time();
+    }
+    #endif
+
     // Attempt to accept a new connection
     for (int i = 0; i < MAX_PLAYERS; i ++) {
       if (clients[i] != -1) continue;
@@ -752,6 +762,11 @@ static void wifi_event_handler (void *arg, esp_event_base_t event_base, int32_t 
   } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
     ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
     printf("Got IP: " IPSTR "\n", IP2STR(&event->ip_info.ip));
+    #ifdef SHOW_PLAYER_LIST
+    char ip[16];
+    snprintf(ip, sizeof(ip), IPSTR, IP2STR(&event->ip_info.ip));
+    setDisplayAddress(ip);
+    #endif
     // This also happens on reconnecting, when the server is already running
     static uint8_t started = false;
     if (started) return;
@@ -789,6 +804,7 @@ void wifi_init () {
 
 void app_main () {
   esp_timer_early_init();
+  initDisplay();
   wifi_init();
 }
 
