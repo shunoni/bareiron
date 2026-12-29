@@ -27,7 +27,7 @@ Before compiling, you'll need to dump registry data from a vanilla Minecraft ser
   - To compile a MSYS2-linked binary: install [MSYS2](https://www.msys2.org/), and open the "MSYS2 MSYS" shell. From there, install `gcc` (run `pacman -Sy gcc`), navigate to this project's directory and run `./build.sh`. 
   - To compile and run a Linux binary from Windows: install WSL, and from there install `gcc` and run `./build.sh` in this project's directory.
 - To target an ESP variant, set up a PlatformIO project (select the ESP-IDF framework, **not Arduino**) and clone this repository on top of it. See **Configuration** below for further steps. For better performance, consider changing the clock speed and enabling compiler optimizations. If you don't know how to do this, there are plenty of resources online.
-- For the original ESP32 (such as the WROOM-32D), there's also a plain ESP-IDF 5.5 project in `esp32`: put your WiFi details in `include/wifi_credentials.h` (see `globals.h`), then run `idf.py -p PORT flash monitor` in that folder. The server's address is printed once it's connected. Only 2.4 GHz networks work.
+- For the original ESP32 (such as the WROOM-32D), there's also a plain ESP-IDF 5.5 project in `esp32`: run `idf.py -p PORT flash monitor` in that folder. WiFi details can be entered on the device (see below), or put in `include/wifi_credentials.h` beforehand (see `globals.h`). The server's address is printed once it's connected. Only 2.4 GHz networks work.
 
 ## Configuration
 Configuring the server requires compiling it from its source code as described in the section above.
@@ -60,6 +60,8 @@ Alternatively, if you can't set up a file system, you can dump and upload world 
 
 ## Player list on a screen (optional)
 On the original ESP32, the server's address and the names of everyone online are shown on an ILI9341 screen (320x240, SPI), if there is one. The pins and the brightness (low by default) can be changed in `globals.h`, by default they are: CS 15, DC 2, RESET 4, SDI (MOSI) 23, SCK 18, LED 32, and VCC on 3.3V. Comment out `SHOW_PLAYER_LIST` to use these pins for something else.
+
+With this screen, WiFi can also be set up on the device itself, using a USB keyboard on a CH9350 module (all of its switches off; 5V and GND connected, TX to GPIO 34), or the arrow keys, Enter and Esc in a serial monitor. Without a known network, the setup opens on startup. To switch networks later, press Esc while it's connecting. The password is stored unencrypted in the ESP32's flash once it has worked, so erase the flash before giving the board to someone else.
 
 ## Contribution
 - Create issues and discuss with the maintainer(s) before making pull requests. Even for small changes.

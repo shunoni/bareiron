@@ -123,6 +123,15 @@
   #define SCREEN_PIN_LED 32
 #endif
 
+// If defined, the WiFi network can be picked and its password typed on a USB
+// keyboard (through a CH9350 module) or a serial monitor. It's remembered in
+// internal flash, and takes precedence over WIFI_SSID and WIFI_PASS.
+#ifdef SHOW_PLAYER_LIST
+  #define WIFI_SETUP
+  // Connects to TX of the CH9350 module
+  #define KEYBOARD_PIN 34
+#endif
+
 // The minimum interval (in microseconds) at which certain data is written
 // to disk/flash. Bounded on the low end by TIME_BETWEEN_TICKS. By default,
 // applies only to player data. Block changes are written as soon as they
